@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from de_projekt import config
+from de_projekt import config, lage
 
 SERVING_FILENAME = "serving.sqlite"
 # Vergleichsfenster um den Erfassungswechsel Juli 2015: je vier volle Jahre, vor Corona.
@@ -24,6 +24,11 @@ BEFORE, AFTER = (2011, 2014), (2016, 2019)
 STABLE_RATIO = (0.8, 1.25)
 SEVERITY_GROUP = (
     "CASE WHEN AccidentSeverityCategory = 'as4' THEN 'Sachschaden' ELSE 'Personenschaden' END"
+)
+
+# Beteiligungen sind nur für Personenschäden definiert (siehe README).
+VELO_ACCIDENT = (
+    "AccidentSeverityCategory <> 'as4' AND AccidentInvolvingBicycle = 1 AND is_weekend IS NOT NULL"
 )
 
 TABLES = {
@@ -37,22 +42,27 @@ TABLES = {
         FROM acc.accidents
         WHERE AccidentYear >= {AFTER[0]} AND AccidentHour IS NOT NULL AND is_weekend IS NOT NULL
         GROUP BY 1, 2, 3""",
-    # Beteiligungen sind nur für Personenschäden definiert (siehe README).
-    "velo_accidents": """
-        SELECT AccidentYear AS year, is_weekend, AccidentHour AS hour, COUNT(*) AS accidents
-        FROM acc.accidents
-        WHERE AccidentSeverityCategory <> 'as4' AND AccidentInvolvingBicycle = 1
-          AND AccidentHour IS NOT NULL AND is_weekend IS NOT NULL
-        GROUP BY 1, 2, 3""",
-    # Nur vollständig gezählte Stunden; Wochentag aus dem lokalen Datum.
+    "velo_accidents": f"""
+        SELECT AccidentYear AS year, AccidentMonth AS month, is_weekend, AccidentHour AS hour,
+               COUNT(*) AS accidents
+        FROM acc.accidents WHERE {VELO_ACCIDENT} AND AccidentHour IS NOT NULL
+        GROUP BY 1, 2, 3, 4""",
+    "velo_points": f"""
+        SELECT AccidentYear AS year, AccidentMonth AS month,
+               AccidentLocation_CHLV95_E AS east, AccidentLocation_CHLV95_N AS north
+        FROM acc.accidents WHERE {VELO_ACCIDENT} AND AccidentLocation_CHLV95_E IS NOT NULL""",
+    # Mittlere Velos je Zählstelle und Stunde, nur vollständig gezählte Stunden.
     "velo_traffic": """
-        SELECT CAST(substr(hour, 1, 4) AS INTEGER) AS year,
-               strftime('%w', substr(hour, 1, 10)) IN ('0', '6') AS is_weekend,
-               CAST(substr(hour, 12, 2) AS INTEGER) AS hour,
-               SUM(velo) AS velos, COUNT(DISTINCT site_id) AS sites
-        FROM cnt.count_hourly
-        WHERE velo IS NOT NULL AND quarters = 4
-        GROUP BY 1, 2, 3""",
+        SELECT substr(hour, 1, 10) AS day, CAST(substr(hour, 12, 2) AS INTEGER) AS hour,
+               AVG(velo) AS velos, COUNT(*) AS sites
+        FROM cnt.count_hourly WHERE velo IS NOT NULL AND quarters = 4
+        GROUP BY 1, 2""",
+    "site_months": """
+        SELECT site_id, east, north, CAST(substr(hour, 1, 4) AS INTEGER) AS year,
+               CAST(substr(hour, 6, 2) AS INTEGER) AS month, SUM(velo) AS velos,
+               COUNT(*) / 24.0 AS days
+        FROM cnt.count_hourly WHERE velo IS NOT NULL AND quarters = 4
+        GROUP BY 1, 2, 3, 4, 5""",
     # Velos pro Zählstelle und vollständig gezähltem Tag; robust gegen wechselnde Standorte.
     "velo_volume_by_year": """
         SELECT CAST(substr(day, 1, 4) AS INTEGER) AS year, AVG(velos) AS velos_per_site_day,
@@ -166,10 +176,16 @@ def build(
                 connection.execute(f"DETACH DATABASE {alias}")
 
             frames["comparability"] = comparability(frames["accidents_by_year"], details)
+            accidents = frames.pop("velo_accidents")
+            traffic = lage.with_calendar(frames.pop("velo_traffic"))
             frames["velo_risk_by_year"], frames["velo_risk_by_hour"] = velo_risk(
-                frames.pop("velo_accidents"),
-                frames.pop("velo_traffic"),
-                frames.pop("velo_volume_by_year"),
+                accidents, traffic, frames.pop("velo_volume_by_year")
+            )
+            # Verknüpfung: historische Rate × aktueller Verkehr, Rückwärtstest, Zählstellen.
+            frames["lage_daily"], summary = lage.situation(accidents, traffic)
+            frames["lage_backtest"] = lage.backtest(accidents, traffic)
+            frames["site_risk"] = lage.site_risk(
+                frames.pop("velo_points"), frames.pop("site_months")
             )
             frames["datenstand"] = pd.DataFrame(
                 {
@@ -180,6 +196,7 @@ def build(
                     "counts_until": counts[0],
                     "counts_loaded_at": counts[1],
                     "built_at": datetime.now(UTC).isoformat(),
+                    **{key: str(value) for key, value in summary.items()},
                 }.items(),
                 columns=["key", "value"],
             )

@@ -66,6 +66,8 @@ def test_serving_links_accidents_to_counts_and_shows_release(tmp_path):
     stand = dict(tables["datenstand"].itertuples(index=False))
     assert stand["release_id"] == "unfaelle-2019-12-aaaaaaaa"
     assert stand["counts_until"] == "2019-12-31T23"
+    assert stand["lage_until"] == "2019-12-31" and stand["lage_rate_years"] == "2017–2019"
+    assert tables["lage_backtest"]["year"].unique().tolist() == [2019]
     assert tables["velo_risk_by_year"]["year"].tolist() == [2016, 2017, 2018, 2019]
     assert tables["velo_risk_by_year"].set_index("year").loc[2016, "risk_index"] == 100
     shares = tables["velo_risk_by_hour"].groupby("is_weekend")["velos_share"].sum()
