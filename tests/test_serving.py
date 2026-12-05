@@ -2,10 +2,12 @@
 
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 
 import pandas as pd
+from streamlit.testing.v1 import AppTest
 
-from de_projekt import counts, report, serving, storage
+from de_projekt import config, counts, serving, storage
 from tests.test_quality import delivery
 from tests.test_storage import prepare
 
@@ -32,7 +34,7 @@ def test_comparability_separates_definition_change_from_stable_categories():
     assert rules.loc[("Sachschaden", "alle"), "comparable_from"] == 2016
 
 
-def test_serving_links_accidents_to_counts_and_shows_release(tmp_path):
+def test_serving_links_accidents_to_counts_and_shows_release(tmp_path, monkeypatch):
     raw = delivery(range(2011, 2020))
     raw.loc[::3, ["AccidentSeverityCategory", "AccidentInvolvingBicycle"]] = ["as3", "true"]
     raw["AccidentHour"] = [str(hour % 24) for hour in range(len(raw))]
@@ -73,5 +75,10 @@ def test_serving_links_accidents_to_counts_and_shows_release(tmp_path):
     shares = tables["velo_risk_by_hour"].groupby("is_weekend")["velos_share"].sum()
     assert shares.round(6).eq(1).all()
 
-    page = report.render(tables)
-    assert "unfaelle-2019-12-aaaaaaaa" in page and page.count("<svg") == 5
+    # Das Dashboard muss mit genau diesen Serving-Tabellen fehlerfrei durchlaufen.
+    monkeypatch.setattr(config, "PROCESSED_DIR", tmp_path)
+    app = AppTest.from_file(
+        str(Path(serving.__file__).with_name("dashboard.py")), default_timeout=60
+    ).run()
+    assert not app.exception
+    assert "unfaelle-2019-12-aaaaaaaa" in app.info[0].value

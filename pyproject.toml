@@ -13,7 +13,7 @@ authors = [
     { name = "Issa Fawaz" },
     { name = "Drin Muslija" },
 ]
-dependencies = ["numpy", "pandas", "matplotlib", "seaborn", "scipy>=1.15"]
+dependencies = ["numpy", "pandas", "matplotlib", "seaborn", "scipy>=1.15", "streamlit"]
 
 [project.optional-dependencies]
 dev = ["jupyterlab", "pytest", "ruff"]

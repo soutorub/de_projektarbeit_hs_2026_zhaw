@@ -1,7 +1,7 @@
 """Orchestrierung der zwei Taktungen: Unfall-Jahreslieferung und tägliche Live-Zählungen.
 
 Jahreslieferung: Snapshot → Transformation → Gates und Release (SQLite).
-Täglich:         Zähldaten inkrementell laden → Serving-Tabellen → Bericht.
+Täglich:         Zähldaten inkrementell laden → Serving-Tabellen (Dashboard liest diese).
 """
 
 import argparse
@@ -9,7 +9,7 @@ import logging
 import sqlite3
 from pathlib import Path
 
-from de_projekt import config, counts, ingestion, report, serving, storage, transformation
+from de_projekt import config, counts, ingestion, serving, storage, transformation
 
 
 def run(raw_dir: Path | None = None, output_dir: Path | None = None) -> Path:
@@ -22,10 +22,7 @@ def run(raw_dir: Path | None = None, output_dir: Path | None = None) -> Path:
 def serve(*, live: bool = True) -> dict:
     """Serving aus dem aktuellen Release neu aufbauen; live lädt zuerst neue Zählungen."""
     summary = counts.run() if live else {}
-    tables = serving.read(serving.build())
-    path = config.PROCESSED_DIR / report.REPORT_FILENAME
-    path.write_text(report.render(tables), encoding="utf-8")
-    return {**summary, "report": str(path)}
+    return {**summary, "serving": str(serving.build())}
 
 
 def main() -> None:
@@ -44,7 +41,7 @@ def main() -> None:
         parser.exit(1, f"Pipeline fehlgeschlagen: {error}\n")
     print(summary)
     if summary.get("stale"):
-        parser.exit(2, "Zähldaten sind veraltet; Bericht zeigt den letzten Stand\n")
+        parser.exit(2, "Zähldaten sind veraltet; das Dashboard zeigt den letzten Stand\n")
 
 
 if __name__ == "__main__":
