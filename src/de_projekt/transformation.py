@@ -159,6 +159,7 @@ def run(raw_path: Path | None = None, output_dir: Path | None = None) -> Path:
         {
             "generated_at": datetime.now(UTC).isoformat(),
             "source_sha256": source["sha256"],
+            "source_retrieved_at": source.get("retrieved_at", "unbekannt"),
             "source_url": config.SOURCE_URL,
             "versions": {"pandas": pd.__version__, "numpy": np.__version__},
         }

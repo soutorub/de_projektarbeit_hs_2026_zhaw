@@ -124,8 +124,9 @@
     "Sachschaden-Erfassungswechsel Juli 2015; keine automatische Korrektur",
     "Numerische Koordinatenprüfung ist keine Stadtgrenzenprüfung"
   ],
-  "generated_at": "2026-10-13T15:03:18.484003+00:00",
+  "generated_at": "2026-12-05T15:27:11.012431+00:00",
   "source_sha256": "DF426E859FECD37CD7365F273662459688B1862482957960402696E8722D766F",
+  "source_retrieved_at": "2026-10-13T14:07:54.9420300Z",
   "source_url": "https://data.stadt-zuerich.ch/dataset/sid_dav_strassenverkehrsunfallorte",
   "versions": {
     "pandas": "3.0.6",

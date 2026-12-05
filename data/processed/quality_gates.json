@@ -1,0 +1,27 @@
+[
+  {
+    "gate": "completeness",
+    "status": "ok",
+    "detail": "max. Anteil fehlend 0.00% (Grenze 1%)"
+  },
+  {
+    "gate": "coordinates_in_city",
+    "status": "ok",
+    "detail": "0 Koordinaten ausserhalb"
+  },
+  {
+    "gate": "history_stable",
+    "status": "ok",
+    "detail": "grösste Abweichung 0.00% im Jahr 2011"
+  },
+  {
+    "gate": "uid_retention",
+    "status": "ok",
+    "detail": "100.00% erhalten"
+  },
+  {
+    "gate": "new_year_complete",
+    "status": "skipped",
+    "detail": "kein neues Jahr nach 2025"
+  }
+]
