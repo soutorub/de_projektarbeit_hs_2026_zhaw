@@ -28,6 +28,9 @@ Server im Browser zu öffnen) und die Datenbank
 
 - **[Präsentation Teil 1](presentations/teil1_verkehrsunfaelle_zuerich.pptx):**
   15 Hauptfolien und vier Reservefolien für die Diskussion.
+- **[Präsentation Teil 2](presentations/teil2_verkehrsunfaelle_zuerich.pptx)**
+  ([PDF](presentations/teil2_verkehrsunfaelle_zuerich.pdf)): 14 Folien, kurzer
+  Rückblick, Feedback und Data-Engineering-Entscheide; Sprechernotizen enthalten.
 - **[Bericht mit Datenstand](data/processed/dashboard.html)** und
   **[Release-Historie](data/processed/releases.csv)** (Teil 2).
 - **[Datenprofil](notebooks/01_datenprofil.ipynb):** ausgeführte Prüfung der Rohdaten.
