@@ -1,18 +1,35 @@
 # Verkehrsunfälle in der Stadt Zürich
 
-Projektarbeit Teil 1 · Data Engineering, ZHAW HS26
+Projektarbeit Teil 1 und 2 · Data Engineering, ZHAW HS26
 Ruben Souto, Issa Fawaz und Drin Muslija
 
-Wir untersuchen, wann registrierte Verkehrsunfälle in Zürich auftreten, wie
-Beteiligung und Unfallschwere zusammenhängen und wie sich der Bestand über die
-Jahre verändert. Dafür verarbeiten wir **70’767 Unfälle von 2011–2025** aus dem
-Open-Data-Katalog der Stadt Zürich. Teil 1 umfasst Datenbeschaffung, erste
-Qualitätsprüfung und Aufbereitung, SQLite-Speicherung sowie erste Analysen.
+Wir verarbeiten **70’767 Unfälle von 2011–2025** aus dem Open-Data-Katalog der
+Stadt Zürich und verbinden sie mit den **täglich aktualisierten automatischen
+Velo- und Fusszählungen**. Teil 1 umfasst Beschaffung, Aufbereitung,
+SQLite-Speicherung und erste Analysen. Teil 2 macht daraus einen betreibbaren
+Datenfluss: Qualitäts-Gates und Releases für die jährliche Unfalllieferung,
+inkrementelle Live-Ingestion der Zählungen und eine Serving-Schicht, die jede
+Aussage mit ihrem Datenstand ausweist.
+
+## Anwendungsfall und Nutzende
+
+| Nutzende | Entscheidung | Benötigte Information | Serving-Tabelle |
+|---|---|---|---|
+| Dienstabteilung Verkehr (Planung) | Wo setzen wir bei Velo-Infrastruktur Prioritäten? | Velo-Unfälle **im Verhältnis zum gezählten Veloverkehr**, nach Jahr und Stunde | `velo_risk_by_year`, `velo_risk_by_hour` |
+| Stadtpolizei (Prävention, Kontrollen) | Zu welchen Zeiten setzen wir Kontrollen und Kampagnen ein? | Zeitliche Verteilung nach Schwere, Werktag/Wochenende | `accidents_by_hour` |
+| Beide, sowie Medien und Politik | Welche Jahresvergleiche sind zulässig? | Entwicklung nach Schwere mit Vergleichbarkeitsregel um 2015 | `accidents_by_year`, `comparability` |
+| Alle | Auf welchem Stand beruht eine Zahl? | Release der Unfalldaten, Zählstand, Erstellzeit | `datenstand` |
+
+Ausgeliefert wird ein [HTML-Bericht](data/processed/dashboard.html) (ohne
+Server im Browser zu öffnen) und die Datenbank
+[serving.sqlite](data/processed/serving.sqlite) für eigene Abfragen.
 
 ## Unterlagen und Projektstruktur
 
-- **[Präsentation](presentations/teil1_verkehrsunfaelle_zuerich.pptx):**
+- **[Präsentation Teil 1](presentations/teil1_verkehrsunfaelle_zuerich.pptx):**
   15 Hauptfolien und vier Reservefolien für die Diskussion.
+- **[Bericht mit Datenstand](data/processed/dashboard.html)** und
+  **[Release-Historie](data/processed/releases.csv)** (Teil 2).
 - **[Datenprofil](notebooks/01_datenprofil.ipynb):** ausgeführte Prüfung der Rohdaten.
 - **[Analyse](notebooks/02_analyse.ipynb):** SQL-Abfragen, Diagramme, Hypothesentests
   und Antworten auf die Forschungsfragen; ebenfalls ausgeführt.
@@ -22,8 +39,8 @@ Qualitätsprüfung und Aufbereitung, SQLite-Speicherung sowie erste Analysen.
 | Verzeichnis | Inhalt |
 |---|---|
 | `data/raw/` | Original-CSV, Katalogbeschreibung und Herkunftsmetadaten |
-| `data/processed/` | Bereinigte CSV, SQLite, Qualitätsbericht und Analyseergebnisse |
-| `src/de_projekt/` | Ingestion, Transformation, Storage, Pipeline, Statistik und optionaler Benchmark |
+| `data/processed/` | Bereinigte CSV, Unfall-Release (SQLite), Gate-Ergebnisse, Release-Historie, Serving-DB und Bericht; die Zähl-DB wird lokal erzeugt |
+| `src/de_projekt/` | Ingestion, Transformation, Quality-Gates, Storage, Live-Zählungen, Serving, Bericht, Pipeline, Statistik und Benchmark |
 | `notebooks/` | Datenprofil und Analyse mit gespeicherten Ausgaben |
 | `presentations/` | Editierbare Präsentation und aus dem Analyse-Notebook erzeugte Abbildungen |
 | `tests/` | Automatisierte Prüfungen der Verarbeitung und Statistik |
@@ -59,6 +76,20 @@ die implementierte Monte-Carlo-Alternative wurde deshalb nicht benötigt.
 Zeitliche Unabhängigkeit bleibt eine Modellannahme. Jahreskontrollen sind
 deskriptiv und keine um weitere Einflussgrössen bereinigten Tests.
 
+### Teil 2: Aufbereitungsentscheide prüfen
+
+Teil 2 prüft keine weiteren Zusammenhänge, sondern Entscheide der Aufbereitung,
+auf denen die Serving-Tabellen beruhen.
+
+| Forschungsfrage | Hypothese und Prüfung | Entscheid im Code |
+|---|---|---|
+| **F4:** Welche Unfallkategorien sind über den Erfassungswechsel 2015 vergleichbar? | **H4:** Der Wechsel verändert nur das Niveau der Sachschäden. Ratenverhältnis 2016–2019 zu 2011–2014 je Schwere und Unfalltyp mit 95%-Intervall; als stabil gilt ein Intervall, das 0,8–1,25 berührt | `serving.comparability()`: Sachschaden erst ab 2016, Personenschaden ab 2011, Typen mit Niveausprung ab 2016 |
+| **F5:** Verändert der Bezug auf den gezählten Veloverkehr die Aussage zur Velo-Unfallentwicklung? | **H5:** Velo-Unfälle mit Personenschaden wachsen langsamer als der gezählte Veloverkehr; Index 2016 = 100 | `serving.velo_risk()`: nur vollständig gezählte Stunden und Tage, Beteiligung nur bei Personenschaden |
+
+Die Fenster liegen vor Corona und lassen das Übergangsjahr 2015 aus. Die
+Schwelle 0,8–1,25 ist eine Projektentscheidung: Sie erlaubt normale
+Entwicklung, aber keinen Sprung wie bei einer Definitionsänderung.
+
 ## Datenquelle und Aussagegrenzen
 
 Quelle: [Open Data Zürich – Verkehrsunfälle seit 2011](https://data.stadt-zuerich.ch/dataset/sid_dav_strassenverkehrsunfallorte).
@@ -74,6 +105,13 @@ aktualisiert. URLs, Abrufzeit und SHA-256-Prüfsumme stehen in
 [source_metadata.json](data/raw/source_metadata.json); die Katalogbeschreibung
 liegt in [catalog_metadata.json](data/raw/catalog_metadata.json).
 
+**Live-Ergänzung:** [Daten der automatischen Fussgänger- und Velozählung](https://data.stadt-zuerich.ch/dataset/ted_taz_verkehrszaehlungen_werte_fussgaenger_velo),
+Viertelstundenwerte je Zählstelle seit 2009, eine CSV pro Jahr, täglich
+aktualisiert, Lizenz CC0. Wir laden ab 2011 (Beginn der Unfalldaten); Stand
+beim letzten Lauf: 03.12.2026, 23 Uhr. Die Rohdateien (rund 700 MB) werden nicht
+versioniert, weil sie jederzeit neu ladbar sind; Prüfsumme und Zeilenzahl jeder
+geladenen Datei stehen im Ladeprotokoll `count_files`.
+
 - **Erfassungswechsel:** Seit Juli 2015 werden auch polizeilich registrierte
   Bagatellunfälle als Sachschäden gemeldet. Gesamtzahlen vor und nach diesem
   Zeitpunkt sind eingeschränkt vergleichbar.
@@ -81,39 +119,50 @@ liegt in [catalog_metadata.json](data/raw/catalog_metadata.json).
   Personenschäden. Der Snapshot enthält auch positive Sachschadenangaben:
   Fussgänger 169, Velo 1’612, Motorrad 1’777. Die Ursache ist ungeklärt. Wir
   erhalten die Werte und begrenzen F2/H2 auf Personenschadenunfälle.
-- **Grenzen:** Nicht registrierte Unfälle fehlen. Ohne Verkehrsleistung gibt
-  es kein Risiko pro Fahrt oder Kilometer. Wetter und Infrastruktur sind nicht
+- **Grenzen:** Nicht registrierte Unfälle fehlen. Ein Risiko pro Fahrt oder
+  Kilometer gibt es auch mit den Zählungen nicht, nur einen Bezug auf die
+  gezählte Menge an wenigen Standorten. Wetter und Infrastruktur sind nicht
   kontrolliert; Zusammenhänge belegen keine Ursache. Der Schweregrad gehört zum
   gesamten Unfall und identifiziert nicht die verletzte Person.
 
 ## Data-Engineering-Lebenszyklus
 
+Zwei Quellen mit unterschiedlichem Takt laufen getrennt ein und treffen sich
+erst im Serving. So blockiert eine verspätete Zählung nie den Unfall-Release
+und umgekehrt.
+
 ```mermaid
 flowchart LR
-    Q[Polizei / ASTRA → Open Data Zürich] --> I[Ingestion: Raw und Metadaten]
-    I --> T[Profil und Transformation]
-    T --> S[Bereinigte CSV und SQLite]
-    S --> A[SQL / Notebooks → Ergebnisse]
+    subgraph jahr [Unfälle · jährlich]
+        U[ASTRA → Open Data Zürich] --> UI[Ingestion: Snapshot + Prüfsumme]
+        UI --> UT[Transformation]
+        UT --> G{Quality-Gates}
+        G -- bestanden --> R[(accidents.sqlite<br/>Release)]
+        G -- nicht bestanden --> X[alter Release bleibt]
+    end
+    subgraph tag [Zählungen · täglich]
+        Z[Zählstellen → Open Data Zürich] --> ZI[Ingestion: Jahresdateien]
+        ZI --> ZU[Upsert je Jahr]
+        ZU --> C[(counts.sqlite<br/>Wasserstand)]
+    end
+    R --> S[(serving.sqlite<br/>+ Datenstand)]
+    C --> S
+    S --> B[HTML-Bericht]
 ```
 
-| Phase | Umsetzung und Begründung |
-|---|---|
-| Generation | Polizeiliche Erfassung und Meldung im ASTRA-System; ausserhalb unseres Projekts |
-| Ingestion | CSV und Katalogmetadaten beziehen; Struktur, Pflichtfelder, Grösse und Prüfsumme prüfen |
-| Storage | Unveränderte Rohdaten erhalten; aufbereiteten Bestand als CSV und SQLite speichern |
-| Transformation | Datenprofil, Typisierung, Spaltenauswahl, drei Features und Qualitätsbericht |
-| Serving | Für Teil 1 lesende SQL-/Notebook-Analyse und Präsentation; die weiterführende Serving-Lösung folgt in Teil 2 |
-
-Die jährlich veröffentlichte Quelle passt zu einer lokalen Batch-Verarbeitung.
-`pipeline.py` übergibt die Pfade zwischen den Verarbeitungsschritten und stoppt
-bei Fehlern. Storage begleitet mehrere Phasen, bereits ab dem Raw-Snapshot.
+| Phase | Unfälle (Teil 1, erweitert) | Zählungen (Teil 2) |
+|---|---|---|
+| Generation | Polizeiliche Erfassung, Meldung an ASTRA | Automatische Zählstellen, Viertelstundenwerte |
+| Ingestion | Vollständiger Snapshot, Prüfsumme, Metadaten | Katalog lesen, neue Jahresdateien finden, Prüfsumme gegen letzten Lauf |
+| Storage | Unveränderter Raw-Snapshot; Release-DB wird atomar ersetzt | Stundenwerte je Zählstelle, inkrementell; Ladeprotokoll `count_files` |
+| Transformation | Typisierung, Features, Gates gegen Vorgänger-Release | Stundenaggregation, Prüfung von Raster, Jahr und Werten |
+| Serving | `serving.sqlite` und Bericht; Vergleichbarkeitsregel und Expositionsbezug | (gemeinsam) |
 
 **Unterströmungen:** Öffentliche Daten und keine Zugangsdaten im Repository
-vereinfachen die Sicherheit. Quelle, Lizenz und Metadaten sichern die Herkunft.
-Tests, Qualitätsberichte und Fehlerabbrüche unterstützen DataOps. Getrennte
-Module und Git-Versionierung unterstützen Software Engineering; `pipeline.py`
-übernimmt die Orchestrierung. Zusätzliche Quellen, zentrale Nutzung oder grössere
-Datenmengen würden eine erneute Architekturentscheidung erfordern.
+vereinfachen die Sicherheit. Releases, Prüfsummen und Ladeprotokoll sichern die
+Herkunft (Data Management). Gates, Frische-Prüfung, Tests und Exit-Codes
+unterstützen DataOps. `pipeline.py` orchestriert beide Takte; ein Scheduler
+(Cron, Windows-Aufgabenplanung) ruft täglich `--daily` auf.
 
 ## Speicherwahl und erste Aufbereitung
 
@@ -131,8 +180,9 @@ Kopie. Die Datei ist keine gleichzeitig über ein Netzlaufwerk bearbeitete Daten
 Das Datenprofil zeigt keine leeren Felder, geprüften NA-Marker, Rand-Leerzeichen
 oder Duplikate. Die Zeitwerte sind gültig und alle 180 Jahr-Monat-Kombinationen
 vertreten; dies beweist keine vollständige Erfassung aller Tage. 803 Unfälle
-haben mehrere Beteiligungsmerkmale. Koordinaten werden numerisch geprüft,
-aber nicht mit einer Stadtgrenze abgeglichen.
+haben mehrere Beteiligungsmerkmale. Koordinaten werden numerisch und seit
+Teil 2 gegen ein Rechteck um das Stadtgebiet geprüft, nicht gegen die genaue
+Stadtgrenze.
 
 Die Transformation übernimmt **19 Originalfelder und ergänzt 3 Features**.
 Keine Zeile wird gelöscht und kein Wert imputiert. Alle Originalspalten bleiben
@@ -152,7 +202,70 @@ Integritätsprüfung ersetzt sie die alte Datei. Neuläufe hängen keine Unfäll
 CSV und Bericht werden einzeln atomar geschrieben; die Prüfsumme erkennt ein
 unpassendes Dateipaar.
 
-## Erste Ergebnisse
+## Qualitäts-Gates und Datenstand
+
+Die Transformation prüft einzelne Werte. Vor einer Veröffentlichung prüft
+[`quality.py`](src/de_projekt/quality.py) die **Lieferung als Ganzes gegen den
+zuletzt veröffentlichten Release**. Schlägt ein Gate fehl, bricht `storage.py`
+ab und der bisherige Release bleibt unverändert; das Ergebnis steht trotzdem in
+[quality_gates.json](data/processed/quality_gates.json).
+
+| Gate | Regel | Erkennt |
+|---|---|---|
+| `completeness` | höchstens 1 % fehlend in Jahr, Monat, Schwere, Unfalltyp | abgeschnittene oder leere Spalten |
+| `coordinates_in_city` | alle Koordinaten im LV95-Rechteck um Zürich | vertauschte oder falsch projizierte Koordinaten |
+| `history_stable` | Jahreszahlen bisheriger Jahre ändern sich höchstens um 1 % | stille Neuerfassung der Vergangenheit |
+| `uid_retention` | mindestens 99 % der bisherigen Unfall-IDs bleiben erhalten | neu vergebene Schlüssel, Teilexporte |
+| `new_year_complete` | ein neues Jahr folgt direkt, hat 12 Monate und 70–130 % des Vorjahres | unvollständige Jahre, Lücken |
+
+Beim ersten Release sind die Vergleichs-Gates `skipped`. Die Schwellen sind
+bewusst streng: ASTRA korrigiert einzelne Fälle nachträglich, aber kein
+Gate soll eine Neuerfassung oder ein Teiljahr durchlassen.
+
+**Wie Nutzende den Datenstand erkennen:** Jeder Release erhält eine Kennung
+aus letztem Datenmonat und Prüfsumme der Quelle, aktuell
+`unfaelle-2025-12-df426e85`. Sie steht in `pipeline_metadata`, wird in
+[releases.csv](data/processed/releases.csv) fortgeschrieben (ein identischer
+Neuaufbau erzeugt keinen neuen Eintrag) und erscheint zusammen mit dem
+Zählstand oben im Bericht und in der Tabelle `datenstand` der Serving-DB.
+
+## Live-Zählungen inkrementell laden
+
+[`counts.py`](src/de_projekt/counts.py) liest zuerst den Katalog und findet
+die Jahresdateien selbst; ein neues Jahr braucht keine Codeänderung.
+
+- **Einfrieren und Abgleichen:** Abgeschlossene Jahre werden einmal geladen.
+  Danach wird nur das laufende Jahr (im Januar zusätzlich das Vorjahr) neu
+  geholt. Ist die Prüfsumme gleich wie beim letzten Lauf, wird nichts
+  geschrieben. Sonst gleicht ein Upsert das Jahr ab: neue Stunden einfügen,
+  geänderte aktualisieren, nicht mehr gelieferte löschen. Jedes Jahr ist eine
+  Transaktion.
+- **Prüfungen:** feste Spaltenliste, Zeitstempel im Viertelstundenraster und im
+  Dateijahr, keine negativen oder gebrochenen Werte.
+- **Sommerzeit:** Die Quelle liefert Lokalzeit. Bei der Rückstellung kommt
+  die Stunde 02 doppelt vor (76 doppelte Viertelstunden 2026); wir summieren sie
+  wie die Unfallstunde in Lokalzeit und halten die Abdeckung in `quarters` fest.
+  Für Verkehrsanteile zählen nur Stunden mit genau vier Viertelstunden.
+- **Frische:** Der Wasserstand ist die letzte geladene Stunde. Ist er älter als
+  drei Tage, endet der Lauf mit Exit-Code 2, damit ein Scheduler die verspätete
+  Quelle meldet; der Bericht zeigt dann weiterhin den letzten Stand.
+
+Gemessen auf macOS/arm64: Erstladung 2011–2026 mit 3,94 Mio. Stundenwerten in
+85 s; ein täglicher Lauf ohne neue Daten inklusive Serving und Bericht in 6 s.
+
+## Ergebnisse Teil 2
+
+| Frage | Befund | Folge für Serving |
+|---|---|---|
+| F4/H4 | Personenschaden 2016–2019 zu 2011–2014: 1,19 (95%-KI 1,15–1,24). Sachschaden: 1,90 (1,85–1,95). Von elf Personenschaden-Unfalltypen zeigen zwei einen Niveausprung: Schleuder-/Selbstunfall 1,65 und «andere» 0,44 | H4 gestützt. Sachschaden-Reihen erst ab 2016; Personenschaden ab 2011, ausser den zwei auffälligen Typen |
+| F5/H5 | 2016 → 2025: gezählter Veloverkehr je Zählstelle und Tag +56 %, Velo-Unfälle mit Personenschaden +12 %, Unfälle je Verkehr −28 % | H5 gestützt. Die steigende Zahl der Velo-Unfälle ist kein steigendes Risiko je gezähltem Velo |
+| Stunden | Werktags 15 Uhr 1,27-mal so viele Velo-Unfälle wie Verkehrsanteil, 18–21 Uhr darunter; nachts deutlich darüber, aber mit kleinen Fallzahlen | Hinweis für die Polizei: Nachmittag und Nacht beachten, nicht nur die Abendspitze |
+
+Die Zählstellen wechseln über die Jahre (11 bis 36 aktive Standorte mit
+vollständig gezählten Tagen) und decken nur ausgewählte Orte ab. Der Index ist deshalb ein Hinweis auf die
+Richtung, keine Risikoberechnung für das ganze Stadtgebiet.
+
+## Erste Ergebnisse (Teil 1)
 
 | Frage | Befund | Einordnung |
 |---|---|---|
@@ -206,6 +319,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --no-deps -e .
 
 .\.venv\Scripts\python.exe -m de_projekt.pipeline
+.\.venv\Scripts\python.exe -m de_projekt.pipeline --daily
 .\.venv\Scripts\python.exe -m jupyter nbconvert --to notebook --execute --inplace notebooks/01_datenprofil.ipynb
 .\.venv\Scripts\python.exe -m jupyter nbconvert --to notebook --execute --inplace notebooks/02_analyse.ipynb
 .\.venv\Scripts\python.exe -m pytest -q
@@ -218,28 +332,45 @@ die Paketauflösung dort gesondert prüfen. Der optionale Mengentest läuft unte
 macOS/Linux mit `python -m de_projekt.benchmark`. Er überschreibt standardmässig
 die Mess-CSV; für einen Vergleich einen anderen Pfad mit `--output` wählen.
 
-Der Standardlauf arbeitet offline mit dem vorhandenen Snapshot. Bei einer neuen
+`pipeline` ohne Option verarbeitet die Unfall-Jahreslieferung und danach die
+Zählungen; `--daily` ist der tägliche Lauf nur für Zählungen, Serving und
+Bericht. Die Zählungen brauchen Internet; die erste Ladung holt rund 700 MB.
+Mit `--offline` werden Serving und Bericht aus der vorhandenen Zähl-DB neu
+gebaut. Ohne lokale Zähl-DB bleiben die versionierte `serving.sqlite` und der
+Bericht der letzte geprüfte Stand.
+
+Die Unfall-Ingestion arbeitet offline mit dem vorhandenen Snapshot. Bei einer neuen
 Quelle muss zunächst das Datenprofil geprüft werden, bevor neue Regeln festgelegt
 werden. `ingestion --refresh` bezieht einen separaten Snapshot. Die Pipeline
 unterstützt `--raw-dir` und `--output-dir`; die Notebooks verwenden die Standardpfade
 aus `config.py`. Neuläufe ändern Erstellzeitpunkte, nicht den Raw-Snapshot.
 
-**Prüfstand 27. Oktober 2026:** 45 Tests bestanden, Ruff erfolgreich; Snapshot
+**Prüfstand Teil 2, 5. Dezember 2026 (macOS, Python 3.14.7):** 60 Tests
+bestanden, Ruff erfolgreich, Live-Ladung und täglicher Lauf gegen Open Data
+Zürich ausgeführt.
+
+**Prüfstand Teil 1, 27. Oktober 2026:** 45 Tests bestanden, Ruff erfolgreich; Snapshot
 und SQLite-Integrität geprüft. Die statistischen Ergebnisse wurden unabhängig
 nachgerechnet. Ein isolierter Pipeline-/Notebook-Lauf reproduzierte die fachlichen
 Ergebnisse und die bereinigte CSV, ohne die gespeicherten Abgabedaten zu überschreiben.
 
-## Grenzen von Teil 1 und Ausblick
+## Grenzen und Ausblick
 
-Für Teil 2 folgen die abschliessende Analyse und Transformation, die
-Finalisierung des Lebenszyklus und eine weiterführende Serving-Lösung. Deren
-konkrete Form ist noch festzulegen. Die jetzigen SQL-/Notebook-Auswertungen
-ersetzen diese spätere Umsetzung nicht.
+- SQLite und ein statischer Bericht reichen für eine Datenquelle pro Takt und
+  wenige Nutzende. Für viele gleichzeitige Nutzende wären PostgreSQL und ein
+  Dashboard-Server der nächste Schritt; die Serving-Tabellen bleiben dabei gleich.
+- Die Zählstellen bilden nur einen Teil des Veloverkehrs ab. Ein räumlicher
+  Abgleich von Unfällen und Zählstellen über die Koordinaten wäre der nächste
+  fachliche Schritt.
+- Die Gate-Schwellen sind begründete Annahmen. Mit der ersten echten neuen
+  Jahreslieferung 2027 sollten sie überprüft werden.
 
 ## Quellen und Hilfsmittel
 
 - [Open Data Zürich / Bundesamt für Strassen ASTRA](https://data.stadt-zuerich.ch/dataset/sid_dav_strassenverkehrsunfallorte)
+- [Open Data Zürich: Automatische Fussgänger- und Velozählung](https://data.stadt-zuerich.ch/dataset/ted_taz_verkehrszaehlungen_werte_fussgaenger_velo)
 - [SQLite: Appropriate Uses](https://www.sqlite.org/whentouse.html)
+- [SQLite: UPSERT](https://www.sqlite.org/lang_upsert.html)
 - [SciPy: chi2_contingency](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.chi2_contingency.html)
 - Holm (1979), *A Simple Sequentially Rejective Multiple Test Procedure*,
   Scandinavian Journal of Statistics 6(2), 65–70.
