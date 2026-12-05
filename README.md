@@ -8,21 +8,24 @@ Stadt Zürich und verbinden sie mit den **täglich aktualisierten automatischen
 Velo- und Fusszählungen**. Teil 1 umfasst Beschaffung, Aufbereitung,
 SQLite-Speicherung und erste Analysen. Teil 2 macht daraus einen betreibbaren
 Datenfluss: Qualitäts-Gates und Releases für die jährliche Unfalllieferung,
-inkrementelle Live-Ingestion der Zählungen und eine Serving-Schicht, die jede
-Aussage mit ihrem Datenstand ausweist.
+inkrementelle Live-Ingestion der Zählungen, eine **Verknüpfung beider Quellen**
+(tägliche Lageeinschätzung und Risiko je Zählort) und ein Streamlit-Dashboard,
+das jede Aussage mit ihrem Datenstand ausweist.
 
 ## Anwendungsfall und Nutzende
 
 | Nutzende | Entscheidung | Benötigte Information | Serving-Tabelle |
 |---|---|---|---|
-| Dienstabteilung Verkehr (Planung) | Wo setzen wir bei Velo-Infrastruktur Prioritäten? | Velo-Unfälle **im Verhältnis zum gezählten Veloverkehr**, nach Jahr und Stunde | `velo_risk_by_year`, `velo_risk_by_hour` |
-| Stadtpolizei (Prävention, Kontrollen) | Zu welchen Zeiten setzen wir Kontrollen und Kampagnen ein? | Zeitliche Verteilung nach Schwere, Werktag/Wochenende | `accidents_by_hour` |
+| Dienstabteilung Verkehr (Planung) | Wo setzen wir bei Velo-Infrastruktur Prioritäten? | Velo-Unfälle **je gezähltem Velo**, nach Jahr, Stunde und Zählort | `velo_risk_by_year`, `velo_risk_by_hour`, `site_risk` |
+| Stadtpolizei (Prävention, Kontrollen) | Wann setzen wir Kontrollen und Kampagnen ein, auch diese Woche? | Zeitliche Verteilung nach Schwere; aus dem aktuellen Verkehr erwartete Velo-Unfälle | `accidents_by_hour`, `lage_daily` |
 | Beide, sowie Medien und Politik | Welche Jahresvergleiche sind zulässig? | Entwicklung nach Schwere mit Vergleichbarkeitsregel um 2015 | `accidents_by_year`, `comparability` |
 | Alle | Auf welchem Stand beruht eine Zahl? | Release der Unfalldaten, Zählstand, Erstellzeit | `datenstand` |
 
-Ausgeliefert wird ein [HTML-Bericht](data/processed/dashboard.html) (ohne
-Server im Browser zu öffnen) und die Datenbank
-[serving.sqlite](data/processed/serving.sqlite) für eigene Abfragen.
+Ausgeliefert wird ein [Streamlit-Dashboard](src/de_projekt/dashboard.py) mit
+den Bereichen Aktuelle Lage, Zählorte (Karte), Tageszeit sowie Entwicklung und
+Vergleichbarkeit. Dazu kommt die Datenbank
+[serving.sqlite](data/processed/serving.sqlite) für eigene Abfragen. Das Dashboard
+liest nur diese Datenbank, nie Roh- oder Release-Daten.
 
 ## Unterlagen und Projektstruktur
 
@@ -31,7 +34,7 @@ Server im Browser zu öffnen) und die Datenbank
 - **[Präsentation Teil 2](presentations/teil2_verkehrsunfaelle_zuerich.pptx)**
   ([PDF](presentations/teil2_verkehrsunfaelle_zuerich.pdf)): 14 Folien, kurzer
   Rückblick, Feedback und Data-Engineering-Entscheide; Sprechernotizen enthalten.
-- **[Bericht mit Datenstand](data/processed/dashboard.html)** und
+- **[Dashboard](src/de_projekt/dashboard.py)** (Start siehe Reproduktion) und
   **[Release-Historie](data/processed/releases.csv)** (Teil 2).
 - **[Datenprofil](notebooks/01_datenprofil.ipynb):** ausgeführte Prüfung der Rohdaten.
 - **[Analyse](notebooks/02_analyse.ipynb):** SQL-Abfragen, Diagramme, Hypothesentests
@@ -42,8 +45,8 @@ Server im Browser zu öffnen) und die Datenbank
 | Verzeichnis | Inhalt |
 |---|---|
 | `data/raw/` | Original-CSV, Katalogbeschreibung und Herkunftsmetadaten |
-| `data/processed/` | Bereinigte CSV, Unfall-Release (SQLite), Gate-Ergebnisse, Release-Historie, Serving-DB und Bericht; die Zähl-DB wird lokal erzeugt |
-| `src/de_projekt/` | Ingestion, Transformation, Quality-Gates, Storage, Live-Zählungen, Serving, Bericht, Pipeline, Statistik und Benchmark |
+| `data/processed/` | Bereinigte CSV, Unfall-Release (SQLite), Gate-Ergebnisse, Release-Historie und Serving-DB; die Zähl-DB wird lokal erzeugt |
+| `src/de_projekt/` | Ingestion, Transformation, Quality-Gates, Storage, Live-Zählungen, Verknüpfung (`lage.py`), Serving, Dashboard, Pipeline, Statistik und Benchmark |
 | `notebooks/` | Datenprofil und Analyse mit gespeicherten Ausgaben |
 | `presentations/` | Editierbare Präsentation und aus dem Analyse-Notebook erzeugte Abbildungen |
 | `tests/` | Automatisierte Prüfungen der Verarbeitung und Statistik |
@@ -150,7 +153,7 @@ flowchart LR
     end
     R --> S[(serving.sqlite<br/>+ Datenstand)]
     C --> S
-    S --> B[HTML-Bericht]
+    S --> B[Streamlit-Dashboard]
 ```
 
 | Phase | Unfälle (Teil 1, erweitert) | Zählungen (Teil 2) |
@@ -159,7 +162,7 @@ flowchart LR
 | Ingestion | Vollständiger Snapshot, Prüfsumme, Metadaten | Katalog lesen, neue Jahresdateien finden, Prüfsumme gegen letzten Lauf |
 | Storage | Unveränderter Raw-Snapshot; Release-DB wird atomar ersetzt | Stundenwerte je Zählstelle, inkrementell; Ladeprotokoll `count_files` |
 | Transformation | Typisierung, Features, Gates gegen Vorgänger-Release | Stundenaggregation, Prüfung von Raster, Jahr und Werten |
-| Serving | `serving.sqlite` und Bericht; Vergleichbarkeitsregel und Expositionsbezug | (gemeinsam) |
+| Serving | Verknüpfung beider Quellen in `serving.sqlite`; Vergleichbarkeitsregel, Exposition, Lage, Zählorte; Streamlit-Dashboard | (gemeinsam) |
 
 **Unterströmungen:** Öffentliche Daten und keine Zugangsdaten im Repository
 vereinfachen die Sicherheit. Releases, Prüfsummen und Ladeprotokoll sichern die
@@ -174,6 +177,20 @@ unterstützen DataOps. `pipeline.py` orchestriert beide Takte; ein Scheduler
 | CSV | Originalformat und bereinigter Export; einfach austauschbar, aber ohne Datenbank-Constraints |
 | **SQLite** | Gewählt für lokale SQL-Analysen: Primärschlüssel, CHECK-Regeln und Transaktionen ohne Datenbankserver |
 | PostgreSQL | Alternative für zentralen Mehrnutzerbetrieb mit vielen Schreibzugriffen; aktuell kein entsprechender Bedarf |
+
+**Warum SQLite – und was im Stadtbetrieb anders wäre.** Pro Datenbank schreibt
+genau ein Prozess (die Pipeline), gelesen wird von wenigen Stellen, die Datenmengen
+sind klein (Release 15 MB, Zählungen 150 MB mit 3,9 Mio. Zeilen, Serving unter
+1 MB) und alles muss ohne Server reproduzierbar sein. Dafür ist SQLite gebaut:
+Transaktionen, `STRICT`, `CHECK`, `UPSERT`, und ein neuer Release ersetzt die
+Datei atomar, ohne Lesende zu blockieren. Würde die Stadt das Projekt betreiben,
+käme **PostgreSQL mit PostGIS** zum Einsatz: Rollen und Rechte, Zugriff übers
+Netz, mehrere schreibende Systeme, Backups und Ausfallsicherheit, und räumliche
+Abfragen (Umkreis, Stadtgrenze) direkt in SQL statt in Python. Für sehr viel mehr
+Zähldaten wäre DuckDB (spaltenorientiert) eine leichte Zwischenstufe. Die
+Schichten Raw → Release → Serving → Dashboard und die Serving-Tabellen bleiben
+gleich; anzupassen wären vor allem `storage.py`, `counts.py` und das
+SQLite-spezifische SQL (`STRICT`, `GLOB`, `strftime`).
 
 Die festen Attribute und die eindeutige Unfall-ID passen zur relationalen
 Speicherung. Eine Unfalltabelle genügt für diese Fragen. `pipeline_metadata`
@@ -230,7 +247,7 @@ aus letztem Datenmonat und Prüfsumme der Quelle, aktuell
 `unfaelle-2025-12-df426e85`. Sie steht in `pipeline_metadata`, wird in
 [releases.csv](data/processed/releases.csv) fortgeschrieben (ein identischer
 Neuaufbau erzeugt keinen neuen Eintrag) und erscheint zusammen mit dem
-Zählstand oben im Bericht und in der Tabelle `datenstand` der Serving-DB.
+Zählstand oben im Dashboard und in der Tabelle `datenstand` der Serving-DB.
 
 ## Live-Zählungen inkrementell laden
 
@@ -251,10 +268,35 @@ die Jahresdateien selbst; ein neues Jahr braucht keine Codeänderung.
   Für Verkehrsanteile zählen nur Stunden mit genau vier Viertelstunden.
 - **Frische:** Der Wasserstand ist die letzte geladene Stunde. Ist er älter als
   drei Tage, endet der Lauf mit Exit-Code 2, damit ein Scheduler die verspätete
-  Quelle meldet; der Bericht zeigt dann weiterhin den letzten Stand.
+  Quelle meldet; das Dashboard zeigt dann eine Warnung und den letzten Stand.
 
 Gemessen auf macOS/arm64: Erstladung 2011–2026 mit 3,94 Mio. Stundenwerten in
-85 s; ein täglicher Lauf ohne neue Daten inklusive Serving und Bericht in 6 s.
+85 s; ein täglicher Lauf ohne neue Daten inklusive Serving in rund 7 s.
+
+## Verknüpfung: warum der tägliche Abruf etwas bringt
+
+Unfälle kommen jährlich, Zählungen täglich. Ein direkter Tagesvergleich ist
+deshalb unmöglich. [`lage.py`](src/de_projekt/lage.py) verbindet die Quellen so,
+dass jeder neue Zähltag eine neue Aussage ergibt:
+
+| Baustein | Vorgehen | Nutzen |
+|---|---|---|
+| **Lage** | Rate = Velo-Unfälle (Personenschaden) je gezählter Verkehrseinheit, je Stunde und Werktag/Wochenende, aus den letzten drei Unfalljahren. Rate × aktuell gezählter Verkehr = erwartete Velo-Unfälle der letzten 7 vollständig gezählten Tage, verglichen mit denselben Wochentagen im Vorjahr | Polizei: aktuelle Einschätzung, wann Prävention am meisten bringt |
+| **Rückwärtstest** | Letztes Unfalljahr mit der Rate der drei Vorjahre schätzen und je Monat mit den echten Unfällen vergleichen; läuft bei jeder neuen Lieferung neu | Zeigt, wie weit man der Lage trauen kann |
+| **Zählorte** | Velo-Unfälle im Umkreis von 200 m um jeden Zählort, nur in Monaten mit vollständiger Zählung (≥ 20 Tage), je Million gezählter Velos. Zähler im Abstand ≤ 15 m gelten als ein Ort; Orte unter 1 Mio. Velos fallen weg | Planung: wo das Risiko je Velo hoch ist, nicht nur wo viel passiert |
+
+**Stand beim Lauf vom 5. Dezember 2026:** Für 27.11.–03.12.2026 ergeben sich
+9,4 erwartete Velo-Unfälle, 6 % weniger als an denselben Wochentagen 2025, weil
+weniger gezählt wurde. Der Rückwärtstest 2025 schätzt 640 statt der tatsächlichen
+529 Unfälle (+21 %). Der Monatsverlauf passt, das Niveau liegt zu hoch, weil das
+Risiko je Velo seit Jahren sinkt (siehe F5). Ein längeres Fenster verschlechtert
+das, zwei statt drei Jahre bringen keinen stabilen Gewinn (2023–2025 geprüft). Bei
+den Zählorten reicht die Spanne von rund 1 bis 30 Velo-Unfällen je Million
+gezählter Velos.
+
+Grenzen: Die Lage ist eine Erwartung aus der Verkehrsmenge, keine Beobachtung.
+Unfälle im Umkreis müssen nicht auf der gezählten Strecke liegen. Feiertage und
+Wetter sind nur über die gezählte Menge enthalten.
 
 ## Ergebnisse Teil 2
 
@@ -336,11 +378,14 @@ macOS/Linux mit `python -m de_projekt.benchmark`. Er überschreibt standardmäss
 die Mess-CSV; für einen Vergleich einen anderen Pfad mit `--output` wählen.
 
 `pipeline` ohne Option verarbeitet die Unfall-Jahreslieferung und danach die
-Zählungen; `--daily` ist der tägliche Lauf nur für Zählungen, Serving und
-Bericht. Die Zählungen brauchen Internet; die erste Ladung holt rund 700 MB.
-Mit `--offline` werden Serving und Bericht aus der vorhandenen Zähl-DB neu
-gebaut. Ohne lokale Zähl-DB bleiben die versionierte `serving.sqlite` und der
-Bericht der letzte geprüfte Stand.
+Zählungen; `--daily` ist der tägliche Lauf nur für Zählungen und Serving. Die
+Zählungen brauchen Internet; die erste Ladung holt rund 700 MB. Mit `--offline`
+wird das Serving aus der vorhandenen Zähl-DB neu gebaut. Ohne lokale Zähl-DB
+bleibt die versionierte `serving.sqlite` der letzte geprüfte Stand; das Dashboard
+funktioniert damit trotzdem. Start des Dashboards:
+`streamlit run src/de_projekt/dashboard.py` (Windows:
+`.\.venv\Scripts\streamlit.exe run src/de_projekt/dashboard.py`). Streamlit
+wurde im Lockfile auf macOS ergänzt; unter Windows ist es noch nicht geprüft.
 
 Die Unfall-Ingestion arbeitet offline mit dem vorhandenen Snapshot. Bei einer neuen
 Quelle muss zunächst das Datenprofil geprüft werden, bevor neue Regeln festgelegt
@@ -348,7 +393,8 @@ werden. `ingestion --refresh` bezieht einen separaten Snapshot. Die Pipeline
 unterstützt `--raw-dir` und `--output-dir`; die Notebooks verwenden die Standardpfade
 aus `config.py`. Neuläufe ändern Erstellzeitpunkte, nicht den Raw-Snapshot.
 
-**Prüfstand Teil 2, 5. Dezember 2026 (macOS, Python 3.14.7):** 60 Tests
+**Prüfstand Teil 2, 5. Dezember 2026 (macOS, Python 3.14.7):** 65 Tests
+(inklusive eines automatischen Dashboard-Laufs)
 bestanden, Ruff erfolgreich, Live-Ladung und täglicher Lauf gegen Open Data
 Zürich ausgeführt.
 
@@ -359,12 +405,10 @@ Ergebnisse und die bereinigte CSV, ohne die gespeicherten Abgabedaten zu übersc
 
 ## Grenzen und Ausblick
 
-- SQLite und ein statischer Bericht reichen für eine Datenquelle pro Takt und
-  wenige Nutzende. Für viele gleichzeitige Nutzende wären PostgreSQL und ein
-  Dashboard-Server der nächste Schritt; die Serving-Tabellen bleiben dabei gleich.
-- Die Zählstellen bilden nur einen Teil des Veloverkehrs ab. Ein räumlicher
-  Abgleich von Unfällen und Zählstellen über die Koordinaten wäre der nächste
-  fachliche Schritt.
+- Die Zählstellen bilden nur einen Teil des Veloverkehrs ab; Lage und
+  Zählort-Risiko gelten für diese Orte.
+- Die Lage überschätzt im Rückwärtstest um rund ein Fünftel. Eine Trendkorrektur
+  der Rate wäre der nächste fachliche Schritt.
 - Die Gate-Schwellen sind begründete Annahmen. Mit der ersten echten neuen
   Jahreslieferung 2027 sollten sie überprüft werden.
 
