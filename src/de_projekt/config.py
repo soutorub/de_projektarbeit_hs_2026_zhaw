@@ -33,3 +33,14 @@ REQUIRED_COLUMNS = frozenset(
         "AccidentLocation_CHLV95_N",
     }
 )
+
+# Live-Ergänzung: automatische Velo- und Fusszählungen (täglich aktualisiert).
+COUNTS_SOURCE_URL = (
+    "https://data.stadt-zuerich.ch/dataset/ted_taz_verkehrszaehlungen_werte_fussgaenger_velo"
+)
+COUNTS_CATALOG_URL = (
+    "https://data.stadt-zuerich.ch/api/3/action/package_show"
+    "?id=ted_taz_verkehrszaehlungen_werte_fussgaenger_velo"
+)
+COUNTS_DATABASE_FILENAME = "counts.sqlite"
+COUNTS_FIRST_YEAR = 2011

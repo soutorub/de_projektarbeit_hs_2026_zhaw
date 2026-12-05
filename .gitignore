@@ -10,3 +10,6 @@ __pycache__/
 *.sqlite-journal
 *.sqlite-wal
 *.sqlite-shm
+
+# Zähldaten sind gross und jederzeit neu ladbar (Quelle siehe README).
+data/processed/counts.sqlite
