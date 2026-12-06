@@ -11,6 +11,8 @@ from pathlib import Path
 
 from de_projekt import config, counts, ingestion, serving, storage, transformation
 
+LOGGER = logging.getLogger(__name__)
+
 
 def run(raw_dir: Path | None = None, output_dir: Path | None = None) -> Path:
     """Explizite Pfadübergabe verhindert die Mischung verschiedener Datenstände."""
@@ -19,10 +21,24 @@ def run(raw_dir: Path | None = None, output_dir: Path | None = None) -> Path:
     return storage.run(clean_path)
 
 
-def serve(*, live: bool = True) -> dict:
-    """Serving aus dem aktuellen Release neu aufbauen; live lädt zuerst neue Zählungen."""
-    summary = counts.run() if live else {}
-    return {**summary, "serving": str(serving.build())}
+def serve(output_dir: Path | None = None, *, live: bool = True) -> dict:
+    """Serving aus dem aktuellen Release neu aufbauen; live lädt zuerst neue Zählungen.
+
+    Release, Zähl-DB und Serving-DB liegen alle in output_dir. So überschreibt ein
+    isolierter Lauf (--output-dir) nie die versionierten Abgabedaten.
+    """
+    directory = Path(output_dir or config.PROCESSED_DIR)
+    counts_db = directory / config.COUNTS_DATABASE_FILENAME
+    if not live and not counts_db.exists():
+        # Die Zähl-DB ist nicht versioniert (gross, jederzeit neu ladbar). Ohne sie bleibt
+        # die vorhandene serving.sqlite der letzte geprüfte Stand; das ist kein Fehler.
+        LOGGER.warning("Keine lokale Zähl-DB in %s; Serving wird nicht neu gebaut", directory)
+        return {"serving": "unverändert", "reason": f"{counts_db.name} fehlt"}
+    summary = counts.run(counts_db) if live else {}
+    target = serving.build(
+        directory / config.DATABASE_FILENAME, counts_db, directory / serving.SERVING_FILENAME
+    )
+    return {**summary, "serving": str(target)}
 
 
 def main() -> None:
@@ -36,7 +52,7 @@ def main() -> None:
     try:
         if not args.daily:
             print(run(args.raw_dir, args.output_dir))
-        summary = serve(live=not args.offline)
+        summary = serve(args.output_dir, live=not args.offline)
     except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
         parser.exit(1, f"Pipeline fehlgeschlagen: {error}\n")
     print(summary)

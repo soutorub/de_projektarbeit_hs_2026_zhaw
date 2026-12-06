@@ -25,7 +25,7 @@ def with_calendar(traffic: pd.DataFrame) -> pd.DataFrame:
     """Datum, Jahr, Monat und Wochenende aus dem Tagesschlüssel ableiten."""
     day = pd.to_datetime(traffic["day"])
     return traffic.assign(
-        year=day.dt.year, month=day.dt.month, is_weekend=(day.dt.dayofweek >= 5).astype(int)
+        year=day.dt.year, month=day.dt.month, is_weekend=(day.dt.day_of_week >= 5).astype(int)
     )
 
 

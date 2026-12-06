@@ -34,7 +34,8 @@ def test_comparability_separates_definition_change_from_stable_categories():
     assert rules.loc[("Sachschaden", "alle"), "comparable_from"] == 2016
 
 
-def test_serving_links_accidents_to_counts_and_shows_release(tmp_path, monkeypatch):
+def sources(tmp_path):
+    """Unfall-Release 2011–2019 und Zähl-DB 2016–2019 in tmp_path anlegen."""
     raw = delivery(range(2011, 2020))
     raw.loc[::3, ["AccidentSeverityCategory", "AccidentInvolvingBicycle"]] = ["as3", "true"]
     raw["AccidentHour"] = [str(hour % 24) for hour in range(len(raw))]
@@ -63,7 +64,11 @@ def test_serving_links_accidents_to_counts_and_shows_release(tmp_path, monkeypat
                     "INSERT INTO count_files VALUES (?, 'X', 0, ?, '2026-12-05T06:00:00')",
                     (year, part["hour"].max()),
                 )
+    return accidents_db, counts_db
 
+
+def test_serving_links_accidents_to_counts_and_shows_release(tmp_path, monkeypatch):
+    accidents_db, counts_db = sources(tmp_path)
     tables = serving.read(serving.build(accidents_db, counts_db, tmp_path / "serving.sqlite"))
     stand = dict(tables["datenstand"].itertuples(index=False))
     assert stand["release_id"] == "unfaelle-2019-12-aaaaaaaa"
