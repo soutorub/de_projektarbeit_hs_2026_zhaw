@@ -32,13 +32,16 @@ liest nur diese Datenbank, nie Roh- oder Release-Daten.
 - **[Präsentation Teil 1](presentations/teil1_verkehrsunfaelle_zuerich.pptx):**
   15 Hauptfolien und vier Reservefolien für die Diskussion.
 - **[Präsentation Teil 2](presentations/teil2_verkehrsunfaelle_zuerich.pptx)**
-  ([PDF](presentations/teil2_verkehrsunfaelle_zuerich.pdf)): 17 Folien, kurzer
+  ([PDF](presentations/teil2_verkehrsunfaelle_zuerich.pdf)): 18 Folien, kurzer
   Rückblick, Feedback und Data-Engineering-Entscheide; Sprechernotizen enthalten.
 - **[Dashboard](src/de_projekt/dashboard.py)** (Start siehe Reproduktion) und
   **[Release-Historie](data/processed/releases.csv)** (Teil 2).
 - **[Datenprofil](notebooks/01_datenprofil.ipynb):** ausgeführte Prüfung der Rohdaten.
 - **[Analyse](notebooks/02_analyse.ipynb):** SQL-Abfragen, Diagramme, Hypothesentests
   und Antworten auf die Forschungsfragen; ebenfalls ausgeführt.
+- **[Hypothesen Teil 2](notebooks/03_hypothesen_teil2.ipynb):** H4 und H5 auf der
+  Serving-DB, ausgeführt; Ergebnis in
+  [hypothesis_tests_h5.csv](data/processed/hypothesis_tests_h5.csv).
 - **[SQLite-Datenbank](data/processed/accidents.sqlite)** und
   **[SQL-Schema](src/de_projekt/schema.sql)**.
 
@@ -90,11 +93,20 @@ auf denen die Serving-Tabellen beruhen.
 | Forschungsfrage | Hypothese und Prüfung | Entscheid im Code |
 |---|---|---|
 | **F4:** Welche Unfallkategorien sind über den Erfassungswechsel 2015 vergleichbar? | **H4:** Der Wechsel verändert nur das Niveau der Sachschäden. Ratenverhältnis 2016–2019 zu 2011–2014 je Schwere und Unfalltyp mit 95%-Intervall; als stabil gilt ein Intervall, das 0,8–1,25 berührt | `serving.comparability()`: Sachschaden erst ab 2016, Personenschaden ab 2011, Typen mit Niveausprung ab 2016 |
-| **F5:** Verändert der Bezug auf den gezählten Veloverkehr die Aussage zur Velo-Unfallentwicklung? | **H5:** Velo-Unfälle mit Personenschaden wachsen langsamer als der gezählte Veloverkehr; Index 2016 = 100 | `serving.velo_risk()`: nur vollständig gezählte Stunden und Tage, Beteiligung nur bei Personenschaden |
+| **F5:** Verändert der Bezug auf den gezählten Veloverkehr die Aussage zur Velo-Unfallentwicklung? | **H5:** Velo-Unfälle mit Personenschaden wachsen langsamer als der gezählte Veloverkehr. H0: Die Rate je gezähltem Velo ist 2016–2025 konstant; H1 (einseitig): sie sinkt. Poisson-Trendtest mit Verkehr als Offset, α = 0,05 | `serving.velo_risk()`: nur vollständig gezählte Stunden und Tage, Beteiligung nur bei Personenschaden; Test in `analysis.rate_trend_test()` |
 
 Die Fenster liegen vor Corona und lassen das Übergangsjahr 2015 aus. Die
 Schwelle 0,8–1,25 ist eine Projektentscheidung: Sie erlaubt normale
 Entwicklung, aber keinen Sprung wie bei einer Definitionsänderung.
+
+Für H5 regressiert der Test die jährlichen Velo-Unfälle auf das Jahr, mit dem
+gezählten Verkehr (Velos je Zählstelle und vollständig gezähltem Tag) als Offset.
+Die Jahreszahlen streuen rund viermal stärker, als ein Poisson-Modell erwartet.
+Die Standardfehler werden deshalb mit der Pearson-Dispersion skaliert
+(Quasi-Poisson), und Test und Intervall verwenden die t-Verteilung mit n − 2
+Freiheitsgraden. Ein Trend über alle Jahre hängt weniger von zwei einzelnen
+Endjahren ab als der Indexvergleich 2016 → 2025. Als Sensitivitätsprüfung läuft
+derselbe Test ab 2011, als nur 11–21 Zählstellen aktiv waren.
 
 ## Datenquelle und Aussagegrenzen
 
@@ -164,11 +176,19 @@ flowchart LR
 | Transformation | Typisierung, Features, Gates gegen Vorgänger-Release | Stundenaggregation, Prüfung von Raster, Jahr und Werten |
 | Serving | Verknüpfung beider Quellen in `serving.sqlite`; Vergleichbarkeitsregel, Exposition, Lage, Zählorte; Streamlit-Dashboard | (gemeinsam) |
 
-**Unterströmungen:** Öffentliche Daten und keine Zugangsdaten im Repository
-vereinfachen die Sicherheit. Releases, Prüfsummen und Ladeprotokoll sichern die
-Herkunft (Data Management). Gates, Frische-Prüfung, Tests und Exit-Codes
-unterstützen DataOps. `pipeline.py` orchestriert beide Takte; ein Scheduler
-(Cron, Windows-Aufgabenplanung) ruft täglich `--daily` auf.
+**Unterströmungen** (nach Reis & Housley) und wo sie im Projekt umgesetzt sind:
+
+| Unterströmung | Umsetzung | Beleg |
+|---|---|---|
+| Sicherheit | Nur öffentliche Daten (CC BY, CC0), keine Zugangsdaten im Repository; Serving und Dashboard öffnen die Datenbanken nur lesend | `.gitignore`, `serving.read()` (`mode=ro`) |
+| Data Management | Herkunft je Quelle mit Prüfsumme, Abrufzeit und Katalog; Release-Kennung und Release-Historie; Lizenz und Quellenangabe | `source_metadata.json`, `releases.csv`, Ladeprotokoll `count_files` |
+| DataOps | Fünf Quality-Gates vor jedem Release, Frische-Prüfung der Zählungen, 70 automatische Tests, Exit-Codes für Fehler (1) und veraltete Daten (2) | `quality.py`, `quality_gates.json`, `tests/` |
+| Datenarchitektur | Zwei Quellen mit eigenem Takt, getrennt bis zum Serving; Schichten Raw → Release → Serving → Dashboard; Austausch jeder Datenbank als atomarer Dateitausch | Diagramm oben, `storage.py`, `serving.py` |
+| Orchestrierung | `pipeline.py` steuert Jahreslieferung und täglichen Lauf (`--daily`) in fester Reihenfolge; ausgelegt für einen Scheduler (Cron, Windows-Aufgabenplanung), der die Exit-Codes auswertet | `pipeline.py` |
+| Software Engineering | Paket mit einem Modul je Phase, Lockfile, Ruff, Tests je Modul; Quellen und Vorlagen als Kommentar im Code | `pyproject.toml`, `requirements-lock.txt`, `src/de_projekt/` |
+
+Der Scheduler ist beschrieben, aber nicht als Dienst eingerichtet: Der Prototyp
+läuft lokal, und der tägliche Lauf wird von Hand oder per lokaler Aufgabe gestartet.
 
 ## Speicherwahl und erste Aufbereitung
 
@@ -302,8 +322,8 @@ Wetter sind nur über die gezählte Menge enthalten.
 
 | Frage | Befund | Folge für Serving |
 |---|---|---|
-| F4/H4 | Personenschaden 2016–2019 zu 2011–2014: 1,19 (95%-KI 1,15–1,24). Sachschaden: 1,90 (1,85–1,95). Von elf Personenschaden-Unfalltypen zeigen zwei einen Niveausprung: Schleuder-/Selbstunfall 1,65 und «andere» 0,44 | H4 gestützt. Sachschaden-Reihen erst ab 2016; Personenschaden ab 2011, ausser den zwei auffälligen Typen |
-| F5/H5 | 2016 → 2025: gezählter Veloverkehr je Zählstelle und Tag +56 %, Velo-Unfälle mit Personenschaden +12 %, Unfälle je Verkehr −28 % | H5 gestützt. Die steigende Zahl der Velo-Unfälle ist kein steigendes Risiko je gezähltem Velo |
+| F4/H4 | Personenschaden 2016–2019 zu 2011–2014: 1,19 (95%-KI 1,15–1,24). Sachschaden: 1,90 (1,85–1,95). Von elf Personenschaden-Unfalltypen zeigen zwei einen Niveausprung: Schleuder-/Selbstunfall 1,65 und «andere» 0,44 | H4 weitgehend gestützt: Es gilt für die Gesamtreihen, für die zwei Typen ist es verworfen. Ihre gegenläufigen Werte deuten eher auf eine geänderte Zuordnung zwischen den Typen hin; die Ursache ist offen. Sachschaden-Reihen erst ab 2016; Personenschaden ab 2011, ausser den zwei auffälligen Typen |
+| F5/H5 | 2016 → 2025: gezählter Veloverkehr je Zählstelle und Tag +56 %, Velo-Unfälle mit Personenschaden +12 %, Unfälle je Verkehr −28 %. Trendtest: −3,3 % pro Jahr (95%-KI −5,3 % bis −1,2 %), t(8) = −3,58, einseitig p = 0,004; Dispersion 3,8. Ab 2011: −1,5 % pro Jahr, p = 0,02 | H5 gestützt. Die steigende Zahl der Velo-Unfälle ist kein steigendes Risiko je gezähltem Velo |
 | Stunden | Werktags 15 Uhr 1,27-mal so viele Velo-Unfälle wie Verkehrsanteil, 18–21 Uhr darunter; nachts deutlich darüber, aber mit kleinen Fallzahlen | Hinweis für die Polizei: Nachmittag und Nacht beachten, nicht nur die Abendspitze |
 
 Die Zählstellen wechseln über die Jahre (11 bis 36 aktive Standorte mit
@@ -367,6 +387,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m de_projekt.pipeline --daily
 .\.venv\Scripts\python.exe -m jupyter nbconvert --to notebook --execute --inplace notebooks/01_datenprofil.ipynb
 .\.venv\Scripts\python.exe -m jupyter nbconvert --to notebook --execute --inplace notebooks/02_analyse.ipynb
+.\.venv\Scripts\python.exe -m jupyter nbconvert --to notebook --execute --inplace notebooks/03_hypothesen_teil2.ipynb
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m ruff check .
 ```
@@ -381,22 +402,29 @@ die Mess-CSV; für einen Vergleich einen anderen Pfad mit `--output` wählen.
 Zählungen; `--daily` ist der tägliche Lauf nur für Zählungen und Serving. Die
 Zählungen brauchen Internet; die erste Ladung holt rund 700 MB. Mit `--offline`
 wird das Serving aus der vorhandenen Zähl-DB neu gebaut. Ohne lokale Zähl-DB
-bleibt die versionierte `serving.sqlite` der letzte geprüfte Stand; das Dashboard
-funktioniert damit trotzdem. Start des Dashboards:
+(z. B. direkt nach dem Klonen) meldet `--offline` dies als Warnung, baut das
+Serving nicht neu und endet erfolgreich: Die versionierte `serving.sqlite` bleibt
+der letzte geprüfte Stand, und das Dashboard funktioniert damit. Start des Dashboards:
 `streamlit run src/de_projekt/dashboard.py` (Windows:
 `.\.venv\Scripts\streamlit.exe run src/de_projekt/dashboard.py`). Streamlit
-wurde im Lockfile auf macOS ergänzt; unter Windows ist es noch nicht geprüft.
+wurde im Lockfile auf macOS ergänzt. Alle Pakete des Lockfiles sind als
+Windows-Wheels für Python 3.14 verfügbar (Probeauflösung mit `pip --dry-run`,
+6. Dezember 2026); ein Start des Dashboards unter Windows steht noch aus.
 
 Die Unfall-Ingestion arbeitet offline mit dem vorhandenen Snapshot. Bei einer neuen
 Quelle muss zunächst das Datenprofil geprüft werden, bevor neue Regeln festgelegt
 werden. `ingestion --refresh` bezieht einen separaten Snapshot. Die Pipeline
-unterstützt `--raw-dir` und `--output-dir`; die Notebooks verwenden die Standardpfade
-aus `config.py`. Neuläufe ändern Erstellzeitpunkte, nicht den Raw-Snapshot.
+unterstützt `--raw-dir` und `--output-dir`. Mit `--output-dir` landen Release,
+Zähl-DB und Serving-DB alle im angegebenen Verzeichnis; ein isolierter Lauf
+überschreibt so keine Abgabedaten. Notebooks und Dashboard verwenden die
+Standardpfade aus `config.py`. Neuläufe ändern Erstellzeitpunkte, nicht den Raw-Snapshot.
 
 **Prüfstand Teil 2, 5. Dezember 2026 (macOS, Python 3.14.7):** 65 Tests
 (inklusive eines automatischen Dashboard-Laufs)
 bestanden, Ruff erfolgreich, Live-Ladung und täglicher Lauf gegen Open Data
-Zürich ausgeführt.
+Zürich ausgeführt. **Nachtrag 6. Dezember 2026 (macOS, Python 3.14.0):** 70 Tests
+bestanden (neu: Trendtest H5, Ausgabeverzeichnis und Offline-Lauf der Pipeline),
+Ruff erfolgreich, Hypothesen-Notebook ausgeführt.
 
 **Prüfstand Teil 1, 27. Oktober 2026:** 45 Tests bestanden, Ruff erfolgreich; Snapshot
 und SQLite-Integrität geprüft. Die statistischen Ergebnisse wurden unabhängig
@@ -421,6 +449,10 @@ Ergebnisse und die bereinigte CSV, ohne die gespeicherten Abgabedaten zu übersc
 - [SciPy: chi2_contingency](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.chi2_contingency.html)
 - Holm (1979), *A Simple Sequentially Rejective Multiple Test Procedure*,
   Scandinavian Journal of Statistics 6(2), 65–70.
+- McCullagh & Nelder (1989), *Generalized Linear Models*, 2. Aufl., Chapman & Hall,
+  Kap. 6 (log-lineare Modelle mit Offset) und Kap. 9 (Quasi-Likelihood, Dispersion).
+- Reis & Housley (2022), *Fundamentals of Data Engineering*, O’Reilly
+  (Lebenszyklus und Unterströmungen).
 - OpenAI Codex / ChatGPT und Anthropic Claude Code unterstützten Code,
   Dokumentation, Prüfung und Folien. Die fachliche Verantwortung liegt beim Team;
   ergänzende Kursvorgaben zu Hilfsmittelerklärungen gelten zusätzlich.
